@@ -39,10 +39,20 @@ NEXT_SENTENCE_WITH_STORY = (
     "One sentence, under 35 words. Reply with the sentence only."
 )
 
+# Previous version: free-form prose prompt.
+# IMAGE_PROMPT = (
+#     "Convert the incoming prompt into a visual representation. "
+#     "Focus on the context of the incoming prompt. "
+#     "Reply with the prompt only."
+# )
+
+# Current version: a JSON scene description with fixed fields.
 IMAGE_PROMPT = (
-    "Convert the incoming prompt into a visual representation. "
-    "Focus on the context of the incoming prompt. "
-    "Reply with the prompt only."
+    "Convert the incoming sentence into a visual scene for an image model. "
+    "Describe one moment, only what a camera would see. "
+    "Reply with JSON only, no other text, using these fields: "
+    "subject, characters (description, action, pose, expression), "
+    "setting, background, lighting, camera (shot, angle), mood, style."
 )
 
 
@@ -113,7 +123,7 @@ def next_sentence(description: str, story: list[str] | None = None) -> str:
 
 def image_prompt(sentence: str) -> str:
     """Rewrite a story sentence as a prompt for the image generator."""
-    return _ask(IMAGE_PROMPT, sentence, _temperature("PROMPT_WRITER_TEMPERATURE"), 250)
+    return _ask(IMAGE_PROMPT, sentence, _temperature("PROMPT_WRITER_TEMPERATURE"), 500)
 
 
 def _temperature(name: str) -> float:
