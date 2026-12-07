@@ -1,0 +1,18 @@
+# PyTorch built for CUDA 12.8 (required for RTX 50-series cards)
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch
+
+# FLUX.2 [klein] image generation
+diffusers>=0.43
+transformers
+accelerate
+pillow
+
+# Client for llama-server's OpenAI-compatible API (Gemma and Qwen2.5-VL)
+openai
+
+# Settings from .env
+python-dotenv
+
+# Storyboard PDF
+reportlab
