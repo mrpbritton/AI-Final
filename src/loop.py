@@ -25,10 +25,25 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
 
     parser = argparse.ArgumentParser(description="Run story generation loop.")
-    parser.add_argument("prompt", help="the idea the story starts from")
-    parser.add_argument("-n", type=int, default=int(os.getenv("N_SENTENCES", "8")),
-                        help="number of sentences")
+    parser.add_argument("prompt",nargs="?", help="the idea the story starts from")
+    parser.add_argument("-n", type=int, default=None,help="number of sentences")
+
     args = parser.parse_args()
+
+    #prompts the user for a story guideline
+    prompt = args.prompt or input("Enter a story idea: ").strip()
+    if not prompt:
+        sys.exit("No prompt was given, exiting")    
+
+    #prompts the user for the number of sentences to generate for the story
+    default_n = int(os.getenv("N_SENTENCES", "8"))
+    n = args.n
+    if n is None:
+        answer = input(f"How many sentences? [{default_n}]:").strip()
+        n = int(answer) if answer else default_n
+    if n < 1:
+        n = default_n
+        print(f'Sentence count less than 1, defaulting to {n}')
 
     image_gen = is_on("IMAGE_GEN")
     prompt_writer = is_on("PROMPT_WRITER")
@@ -42,11 +57,11 @@ def main() -> None:
     print(f"Run folder: {run_dir}\n")
 
     description = None
-    for step in range(1, args.n + 1):
+    for step in range(1, n + 1):
         # 1. Sentence: from the user's prompt on step 1, from the last description after that.
         if step == 1:
-            sentence_input = args.prompt
-            sentence = llm.first_sentence(args.prompt)
+            sentence_input = prompt
+            sentence = llm.first_sentence(prompt)
         else:
             sentence_input = description
             sentence = llm.next_sentence(description)
