@@ -16,6 +16,23 @@ from dotenv import load_dotenv
 
 import llm #custom script to handle the LLM
 
+# Context modes: how much of the story Gemma sees when writing the next sentence.
+CONTEXT_MODES = {
+    0: "no context (only the latest image description)",
+    1: "full context (every earlier sentence)",
+    2: "last 3 sentences",
+}
+RECENT_SENTENCES = 3
+
+
+def story_context(story: list[str], mode: int) -> list[str]:
+    """The earlier sentences Gemma sees in the given context mode."""
+    if mode == 1:
+        return list(story)
+    if mode == 2:
+        return story[-RECENT_SENTENCES:]
+    return []
+
 
 def is_on(name: str) -> bool:
     return os.getenv(name, "on").strip().lower() in ("on", "1", "true", "yes")
@@ -28,6 +45,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run story generation loop.")
     parser.add_argument("prompt",nargs="?", help="the idea the story starts from")
     parser.add_argument("-n", type=int, default=None,help="number of sentences")
+    parser.add_argument("-m", "--mode", type=int, choices=sorted(CONTEXT_MODES), default=None,
+                        help="context mode: 0 none, 1 full story, 2 last 3 sentences")
 
     args = parser.parse_args()
 
@@ -46,6 +65,20 @@ def main() -> None:
         n = default_n
         print(f'Sentence count less than 1, defaulting to {n}')
 
+    #prompts the user for the context mode
+    default_mode = int(os.getenv("CONTEXT_MODE", "0"))
+    mode = args.mode
+    if mode is None:
+        print("Context modes:")
+        for number, label in CONTEXT_MODES.items():
+            print(f"  {number}: {label}")
+        answer = input(f"Which mode? [{default_mode}]:").strip()
+        mode = int(answer) if answer.isdigit() else default_mode
+    if mode not in CONTEXT_MODES:
+        mode = default_mode if default_mode in CONTEXT_MODES else 0
+        print(f"Unknown context mode, defaulting to {mode}")
+    print(f"Context mode {mode}: {CONTEXT_MODES[mode]}")
+
     image_gen = is_on("IMAGE_GEN")
     prompt_writer = is_on("PROMPT_WRITER")
 
@@ -53,6 +86,12 @@ def main() -> None:
         # Imported only when needed, so the text-only loop runs without PyTorch.
         import image
         import vision
+
+        # Load FLUX before step 1 and keep it until the last step is done,
+        # so it is never reloaded between steps.
+        if image.OFFLOAD:
+            print("IMAGE_OFFLOAD is on: parts of FLUX move between RAM and VRAM each step.")
+        image.load()
 
     # A fixed IMAGE_SEED makes image generation repeatable; blank picks a new seed each step.
     fixed_seed = os.getenv("IMAGE_SEED", "").strip()
@@ -62,55 +101,73 @@ def main() -> None:
     log_path = run_dir / "log.jsonl"
     print(f"Run folder: {run_dir}\n")
 
-    description = None
-    for step in range(1, n + 1):
-        # 1. Sentence: from the user's prompt on step 1, from the last description after that.
-        if step == 1:
-            sentence_input = prompt
-            sentence = llm.first_sentence(prompt)
-        else:
-            sentence_input = description
-            sentence = llm.next_sentence(description)
-        print(f"[{step}] SENTENCE\n{sentence}\n")
+    try:
+        description = None
+        story = []
+        for step in range(1, n + 1):
+            # 1. Sentence: from the user's prompt on step 1, from the last description after that.
+            if step == 1:
+                sentence_input = prompt
+                context = []
+                sentence = llm.first_sentence(prompt)
+            else:
+                sentence_input = description
+                context = story_context(story, mode)
+                sentence = llm.next_sentence(description, context)
+            story.append(sentence)
+            print(f"[{step}] SENTENCE\n{sentence}\n")
 
-        # 2. Image prompt: Gemma rewrites the sentence, or the sentence is used as it is.
-        image_prompt = llm.image_prompt(sentence) if prompt_writer else sentence
-        print(f"[{step}] IMAGE PROMPT\n{image_prompt}\n")
+            # 2. Image prompt: Gemma rewrites the sentence, or the sentence is used as it is.
+            image_prompt = llm.image_prompt(sentence) if prompt_writer else sentence
+            print(f"[{step}] IMAGE PROMPT\n{image_prompt}\n")
 
+            if image_gen:
+                # 3. Image: FLUX generates it from the image prompt.
+                image_seed = int(fixed_seed) if fixed_seed else random.randrange(2**32)
+                image_file = f"step_{step:02d}.png"
+                image.generate(image_prompt, run_dir / image_file, image_seed)
+                print(f"[{step}] IMAGE\n{run_dir / image_file}\n")
+
+                # 4. Description: Qwen2.5-VL describes the image.
+                description = vision.describe(run_dir / image_file)
+                description_source = "vision"
+                print(f"[{step}] DESCRIPTION\n{description}\n")
+            else:
+                # With image generation off there is no image to describe, so the
+                # image prompt is passed on in place of the description.
+                image_seed = None
+                image_file = None
+                description = image_prompt
+                description_source = "image_prompt"
+
+            record = {
+                "step": step,
+                "timestamp": datetime.now().isoformat(timespec="seconds"),
+                "context_mode": mode,
+                "sentence_input": sentence_input,
+                "story_context": context,
+                "sentence": sentence,
+                "image_prompt": image_prompt,
+                "image_file": image_file,
+                "image_seed": image_seed,
+                "llm_seed": llm.SEED,
+                "image_description": description,
+                "description_source": description_source,
+            }
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+        print(f"Done. Log: {log_path}")
+
+    finally:
         if image_gen:
-            # 3. Image: FLUX generates it from the image prompt.
-            image_seed = int(fixed_seed) if fixed_seed else random.randrange(2**32)
-            image_file = f"step_{step:02d}.png"
-            image.generate(image_prompt, run_dir / image_file, image_seed)
-            print(f"[{step}] IMAGE\n{run_dir / image_file}\n")
+            image.unload()
+        # The storyboard: each step's image with its sentence. A run that stopped
+        # early still gets one for the steps it finished.
+        if log_path.exists():
+            import storyboard
 
-            # 4. Description: Qwen2.5-VL describes the image.
-            description = vision.describe(run_dir / image_file)
-            description_source = "vision"
-            print(f"[{step}] DESCRIPTION\n{description}\n")
-        else:
-            # With image generation off there is no image to describe, so the
-            # image prompt is passed on in place of the description.
-            image_seed = None
-            image_file = None
-            description = image_prompt
-            description_source = "image_prompt"
-
-        record = {
-            "step": step,
-            "timestamp": datetime.now().isoformat(timespec="seconds"),
-            "sentence_input": sentence_input,
-            "sentence": sentence,
-            "image_prompt": image_prompt,
-            "image_file": image_file,
-            "image_seed": image_seed,
-            "image_description": description,
-            "description_source": description_source,
-        }
-        with log_path.open("a", encoding="utf-8") as log:
-            log.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-    print(f"Done. Log: {log_path}")
+            print(f"Storyboard: {storyboard.build(run_dir)}")
 
 
 if __name__ == "__main__":

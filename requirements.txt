@@ -1,5 +1,5 @@
-# PyTorch built for CUDA 12.8 (required for RTX 50-series cards)
---extra-index-url https://download.pytorch.org/whl/cu128
+# PyTorch built for CUDA 13.2 (RTX 50-series needs CUDA 12.8 or newer)
+--extra-index-url https://download.pytorch.org/whl/cu132
 torch
 
 # FLUX.2 [klein] image generation

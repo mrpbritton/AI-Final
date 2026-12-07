@@ -20,6 +20,13 @@ DESCRIBE = (
     "Reply with the description only."
 )
 
+# A number makes replies repeatable for the same input; blank samples freshly each time.
+_seed = os.getenv("LLM_SEED", "").strip()
+SEED = int(_seed) if _seed else None
+# llama-server reuses cached prompt work between requests, which changes the GPU
+# arithmetic slightly, so even a seeded reply can differ. A seeded run skips the cache.
+_SEEDED_EXTRA = {"cache_prompt": False} if SEED is not None else {}
+
 
 def describe(image_path: Path) -> str:
     """Return a short description of the image at image_path."""
@@ -42,6 +49,8 @@ def describe(image_path: Path) -> str:
         ],
         temperature=float(os.getenv("VISION_TEMPERATURE", "0.7")),
         max_tokens=300,
+        **({"seed": SEED} if SEED is not None else {}),
+        extra_body=_SEEDED_EXTRA,
     )
     text = (response.choices[0].message.content or "").strip()
     if not text:

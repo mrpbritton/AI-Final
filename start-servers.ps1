@@ -99,13 +99,13 @@ function Wait-ServerReady([string]$Name, [int]$Port) {
 $waiting = @()
 
 $port = Start-ModelServer 'Gemma' $gemmaUrl @(
-    '-hf', "ggml-org/gemma-4-E4B-it-GGUF:$gemmaQuant", '--no-mmproj', '-ngl', '99', '-c', '4096'
+    '-hf', "ggml-org/gemma-4-E4B-it-GGUF:$gemmaQuant", '--no-mmproj', '-ngl', '99', '-c', '4096', '--sleep-idle-seconds', '-1'
 )
 $waiting += , @('Gemma', $port)
 
 if ($imageGen) {
     $port = Start-ModelServer 'Qwen2.5-VL' $qwenUrl @(
-        '-hf', "ggml-org/Qwen2.5-VL-7B-Instruct-GGUF:$qwenQuant", '-ngl', '99', '-c', '8192'
+        '-hf', "ggml-org/Qwen2.5-VL-7B-Instruct-GGUF:$qwenQuant", '-ngl', '99', '-c', '8192', '--sleep-idle-seconds', '-1'
     )
     $waiting += , @('Qwen2.5-VL', $port)
 } else {

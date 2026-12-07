@@ -16,8 +16,8 @@ OFFLOAD = os.getenv("IMAGE_OFFLOAD", "off").strip().lower() in ("on", "1", "true
 _pipe = None
 
 
-def _load():
-    """Load FLUX once and keep it for the rest of the run."""
+def load():
+    """Load FLUX once and keep it in memory until unload() is called."""
     global _pipe
     if _pipe is None:
         # Imported here so the text-only loop runs on a machine without PyTorch.
@@ -25,7 +25,7 @@ def _load():
         from diffusers import Flux2KleinPipeline
 
         print(f"Loading {MODEL} ...")
-        _pipe = Flux2KleinPipeline.from_pretrained(MODEL, torch_dtype=torch.bfloat16)
+        _pipe = Flux2KleinPipeline.from_pretrained(MODEL, dtype=torch.bfloat16)
         if OFFLOAD:
             _pipe.enable_model_cpu_offload()
         else:
@@ -37,7 +37,7 @@ def generate(prompt: str, image_path: Path, seed: int) -> Path:
     """Generate one image from prompt and save it as a PNG at image_path."""
     import torch
 
-    pipe = _load()
+    pipe = load()
     image = pipe(
         prompt=prompt,
         height=SIZE,
@@ -48,3 +48,26 @@ def generate(prompt: str, image_path: Path, seed: int) -> Path:
     ).images[0]
     image.save(image_path)
     return Path(image_path)
+
+
+def unload() -> None:
+    """Free FLUX from GPU and system memory."""
+    global _pipe
+    if _pipe is not None:
+        import gc
+
+        import torch
+
+        _pipe = None
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
+if __name__ == "__main__":
+    # Quick test without the servers: python src/image.py "a prompt" [out.png] [seed]
+    import sys
+
+    test_prompt = sys.argv[1] if len(sys.argv) > 1 else "a red lighthouse on a rocky shore at sunset"
+    out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("test_image.png")
+    test_seed = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+    print(f"Saved {generate(test_prompt, out, test_seed)}")

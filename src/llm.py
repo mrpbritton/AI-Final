@@ -28,12 +28,20 @@ NEXT_SENTENCE = (
     "One sentence, under 35 words. Reply with the sentence only."
 )
 
+NEXT_SENTENCE_WITH_STORY = (
+    "You are writing a story one sentence at a time. "
+    "The user gives you the story so far and a description of an illustration "
+    "of its latest moment. "
+    "Write the single sentence that comes next in the story. "
+    "Keep the same characters, names and plot threads. "
+    "Something new must happen: an action, a discovery or a change that follows "
+    "from both the story and the illustration. Do not describe the illustration again. "
+    "One sentence, under 35 words. Reply with the sentence only."
+)
+
 IMAGE_PROMPT = (
-    "You write prompts for a text-to-image model. "
-    "The user gives you one sentence from a story. "
-    "Turn it into one image prompt of 40 to 80 words in plain descriptive prose: "
-    "the main subject first, then what it is doing, the setting, the lighting, "
-    "the mood and the visual style. You may add visual detail of your own. "
+    "Convert the incoming prompt into a visual representation. "
+    "Focus on the context of the incoming prompt. "
     "Reply with the prompt only."
 )
 
@@ -43,25 +51,44 @@ IMAGE_PROMPT = (
 THINKING = os.getenv("LLM_THINKING", "off").strip().lower() in ("on", "1", "true", "yes")
 THINKING_TOKENS = 2000
 
+# A number makes replies repeatable for the same input; blank samples freshly each time.
+_seed = os.getenv("LLM_SEED", "").strip()
+SEED = int(_seed) if _seed else None
+# llama-server reuses cached prompt work between requests, which changes the GPU
+# arithmetic slightly, so even a seeded reply can differ. A seeded run skips the cache.
+_SEEDED_EXTRA = {"cache_prompt": False} if SEED is not None else {}
+
+
+# Gemma sometimes ends its reply before writing anything. With a fixed seed it
+# would do so every time for that input, so an empty reply is retried with the
+# next seed (SEED + 1, SEED + 2): runs stay repeatable and do not stop there.
+EMPTY_REPLY_RETRIES = 2
+
 
 def _ask(system: str, user: str, temperature: float, max_tokens: int) -> str:
-    response = _client.chat.completions.create(
-        model="gemma",  # llama-server serves one model and ignores this name
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
-        temperature=temperature,
-        max_tokens=max_tokens + (THINKING_TOKENS if THINKING else 0),
-        extra_body={"chat_template_kwargs": {"enable_thinking": THINKING}},
-    )
-    text = (response.choices[0].message.content or "").strip()
-    if not text:
-        raise RuntimeError(
-            "Gemma returned an empty reply "
-            f"(finish reason: {response.choices[0].finish_reason})."
+    for attempt in range(EMPTY_REPLY_RETRIES + 1):
+        seed = SEED + attempt if SEED is not None else None
+        response = _client.chat.completions.create(
+            model="gemma",  # llama-server serves one model and ignores this name
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            temperature=temperature,
+            max_tokens=max_tokens + (THINKING_TOKENS if THINKING else 0),
+            extra_body={
+                "chat_template_kwargs": {"enable_thinking": THINKING},
+                **_SEEDED_EXTRA,
+            },
+            **({"seed": seed} if seed is not None else {}),
         )
-    return text
+        text = (response.choices[0].message.content or "").strip()
+        if text:
+            return text
+    raise RuntimeError(
+        f"Gemma returned an empty reply {EMPTY_REPLY_RETRIES + 1} times "
+        f"(finish reason: {response.choices[0].finish_reason})."
+    )
 
 
 def first_sentence(prompt: str) -> str:
@@ -69,9 +96,19 @@ def first_sentence(prompt: str) -> str:
     return _ask(FIRST_SENTENCE, prompt, _temperature("STORY_TEMPERATURE"), 120)
 
 
-def next_sentence(description: str) -> str:
-    """Next sentence, written from an image description and nothing else."""
-    return _ask(NEXT_SENTENCE, description, _temperature("STORY_TEMPERATURE"), 120)
+def next_sentence(description: str, story: list[str] | None = None) -> str:
+    """Next sentence, written from an image description.
+
+    With story (the earlier sentences, oldest first), Gemma also sees them and
+    continues the same story. Without it, the description is all Gemma knows.
+    """
+    if not story:
+        return _ask(NEXT_SENTENCE, description, _temperature("STORY_TEMPERATURE"), 120)
+    user = (
+        "Story so far:\n" + "\n".join(story)
+        + "\n\nIllustration of the latest moment:\n" + description
+    )
+    return _ask(NEXT_SENTENCE_WITH_STORY, user, _temperature("STORY_TEMPERATURE"), 120)
 
 
 def image_prompt(sentence: str) -> str:
