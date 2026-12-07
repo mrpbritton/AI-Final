@@ -55,21 +55,26 @@ Copy-Item .env.example .env
 
 ### 4. Start the two language-model servers
 
-Each command downloads its model into `models/` the first time, then keeps running. Use a separate PowerShell window for each.
-
-Gemma (story text and image prompts), port 8080:
-
 ```powershell
-$env:LLAMA_CACHE = "models"; llama-server -hf ggml-org/gemma-4-E4B-it-GGUF:Q8_0 --no-mmproj -ngl 99 --port 8080
+.\start-servers.ps1
 ```
 
-Qwen2.5-VL (image description), port 8081:
+The script opens each server in its own window and waits until both are ready:
+
+- Gemma (story text and image prompts) on port 8080
+- Qwen2.5-VL (image description) on port 8081, skipped when `IMAGE_GEN` is `off`
+
+The first start downloads each model into `models/`; later starts reuse them. A server that is already running is left alone. To stop a server, close its window.
+
+`GEMMA_QUANT` and `QWEN_QUANT` in `.env` choose the model file size. The defaults are the smaller Q4 files.
+
+If Windows refuses to run the script, use:
 
 ```powershell
-$env:LLAMA_CACHE = "models"; llama-server -hf ggml-org/Qwen2.5-VL-7B-Instruct-GGUF:Q8_0 -ngl 99 --port 8081
+powershell -ExecutionPolicy Bypass -File .\start-servers.ps1
 ```
 
-Each server is ready when its window prints that it is listening. `http://127.0.0.1:8080` and `http://127.0.0.1:8081` then open a chat page for a quick manual test.
+Once a server is ready, `http://127.0.0.1:8080` or `http://127.0.0.1:8081` opens a chat page for a quick manual test.
 
 ### 5. FLUX.2 [klein]
 
@@ -85,11 +90,11 @@ All three models share the GPU. With both servers running and one image generate
 nvidia-smi --query-gpu=memory.used,memory.total --format=csv
 ```
 
-If it is close to the limit, switch a server from `Q8_0` to a smaller file (`Q4_0` for Gemma, `Q4_K_M` for Qwen2.5-VL).
+If there is room to spare, try the larger `Q8_0` files by changing `GEMMA_QUANT` and `QWEN_QUANT` in `.env`. If it is close to the limit, set `IMAGE_OFFLOAD=on`.
 
 ## Running
 
-With the Gemma server running:
+With the servers started:
 
 ```powershell
 .venv\Scripts\python src\loop.py "a lighthouse keeper finds a door in the sea" -n 5
@@ -97,4 +102,8 @@ With the Gemma server running:
 
 Each run creates a folder under `runs/` named by date and time, holding `log.jsonl` with one line per step.
 
-Image generation and image description are not written yet, so `IMAGE_GEN` must be `off` in `.env`. In that mode only the Gemma server is needed, and the image prompt is passed on in place of the image description.
+Leave out the idea or `-n` and the program asks for them.
+
+With `IMAGE_GEN=on` in `.env`, both servers must be running. Each step's image is saved in the run folder as `step_01.png`, `step_02.png` and so on, and the seed used is recorded in the log.
+
+With `IMAGE_GEN=off`, only the Gemma server is needed and PyTorch does not have to be installed. No images are made, and the image prompt is passed on in place of the image description.

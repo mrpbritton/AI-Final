@@ -7,6 +7,7 @@ Usage:
 import argparse
 import json
 import os
+import random
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -49,7 +50,12 @@ def main() -> None:
     prompt_writer = is_on("PROMPT_WRITER")
 
     if image_gen:
-        sys.exit("Image generation is not written yet. Set IMAGE_GEN=off in .env.")
+        # Imported only when needed, so the text-only loop runs without PyTorch.
+        import image
+        import vision
+
+    # A fixed IMAGE_SEED makes image generation repeatable; blank picks a new seed each step.
+    fixed_seed = os.getenv("IMAGE_SEED", "").strip()
 
     run_dir = Path("runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
     run_dir.mkdir(parents=True)
@@ -71,11 +77,24 @@ def main() -> None:
         image_prompt = llm.image_prompt(sentence) if prompt_writer else sentence
         print(f"[{step}] IMAGE PROMPT\n{image_prompt}\n")
 
-        # 3 and 4. Image and description. With image generation off there is no image
-        # to describe, so the image prompt is passed on in place of the description.
-        image_file = None
-        description = image_prompt
-        description_source = "image_prompt"
+        if image_gen:
+            # 3. Image: FLUX generates it from the image prompt.
+            image_seed = int(fixed_seed) if fixed_seed else random.randrange(2**32)
+            image_file = f"step_{step:02d}.png"
+            image.generate(image_prompt, run_dir / image_file, image_seed)
+            print(f"[{step}] IMAGE\n{run_dir / image_file}\n")
+
+            # 4. Description: Qwen2.5-VL describes the image.
+            description = vision.describe(run_dir / image_file)
+            description_source = "vision"
+            print(f"[{step}] DESCRIPTION\n{description}\n")
+        else:
+            # With image generation off there is no image to describe, so the
+            # image prompt is passed on in place of the description.
+            image_seed = None
+            image_file = None
+            description = image_prompt
+            description_source = "image_prompt"
 
         record = {
             "step": step,
@@ -84,6 +103,7 @@ def main() -> None:
             "sentence": sentence,
             "image_prompt": image_prompt,
             "image_file": image_file,
+            "image_seed": image_seed,
             "image_description": description,
             "description_source": description_source,
         }
