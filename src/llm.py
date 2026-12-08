@@ -66,6 +66,20 @@ IMAGE_PROMPT = (
     "setting, background, lighting, camera (shot, angle), mood, style."
 )
 
+# Mode 4: the same JSON scene, written with the story so far and earlier image prompts.
+IMAGE_PROMPT_WITH_HISTORY = (
+    "Convert the incoming sentence into a visual scene for an image model. "
+    "The user gives you the story idea, every earlier sentence with the image prompt "
+    "written for it, and the new sentence to illustrate. "
+    "Describe one moment, only what a camera would see. "
+    "Keep characters, their appearance and clothing, the setting and the style "
+    "consistent with the earlier image prompts: reuse their descriptions unless "
+    "the new sentence changes them. Name who pronouns such as she or they refer to. "
+    "Reply with JSON only, no other text, using these fields: "
+    "subject, characters (description, action, pose, expression), "
+    "setting, background, lighting, camera (shot, angle), mood, style."
+)
+
 
 # Gemma 4 can "think" before answering. The thinking is hidden text that counts
 # against max_tokens, so it gets extra room when it is switched on.
@@ -136,10 +150,33 @@ def next_sentence(description: str, story: list[str] | None = None,
     return _ask(system, user, _temperature("STORY_TEMPERATURE"), 120)
 
 
-def image_prompt(sentence: str) -> str:
-    """Rewrite a story sentence as a prompt for the image generator."""
-    return _ask(IMAGE_PROMPT, sentence, _temperature("PROMPT_WRITER_TEMPERATURE"), 500)
+def image_prompt(sentence: str, history: list[str] | None = None) -> str:
+    """Rewrite a story sentence as a prompt for the image generator.
+
+    With history (the labelled idea, earlier sentences and earlier image prompts
+    from mode 4), Gemma also sees the story so far and keeps the scene consistent.
+    """
+    temperature = _temperature("PROMPT_WRITER_TEMPERATURE")
+    if not history:
+        return _ask(IMAGE_PROMPT, sentence, temperature, 500)
+    user = (
+        "Story so far:\n" + "\n".join(history)
+        + "\n\nSentence to illustrate:\n" + sentence
+    )
+    return _ask(IMAGE_PROMPT_WITH_HISTORY, user, temperature, 500)
+
+
+# Temperatures set for this run (mode 5 asks for them), keyed by .env name.
+# A name not set here falls back to .env, then to 1.0.
+temperature_overrides: dict[str, float] = {}
 
 
 def _temperature(name: str) -> float:
+    if name in temperature_overrides:
+        return temperature_overrides[name]
     return float(os.getenv(name, "1.0"))
+
+
+def temperature(name: str) -> float:
+    """The temperature in use for STORY_TEMPERATURE or PROMPT_WRITER_TEMPERATURE."""
+    return _temperature(name)

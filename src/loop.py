@@ -22,24 +22,40 @@ CONTEXT_MODES = {
     1: "full sentence context (every earlier sentence)",
     2: "last 3 sentences",
     3: "full context plus (story idea, every sentence and every image description)",
+    4: "Gemma image gen with full context (full context plus for sentences; image prompts "
+       "also see the story idea, every earlier sentence and every earlier image prompt)",
+    5: "Gemma image gen with full context, choose temperatures (mode 4, and you enter "
+       "Gemma's story and image prompt temperatures)",
 }
 RECENT_SENTENCES = 3
 FULL_CONTEXT_PLUS = 3
+IMAGE_GEN_FULL_CONTEXT = 4
+CHOOSE_TEMPERATURES = 5
+# Modes whose sentence context is the labelled idea, sentences and image descriptions.
+WITH_DESCRIPTIONS = (FULL_CONTEXT_PLUS, IMAGE_GEN_FULL_CONTEXT, CHOOSE_TEMPERATURES)
+# Modes whose image prompts see the idea, earlier sentences and earlier image prompts.
+WITH_IMAGE_HISTORY = (IMAGE_GEN_FULL_CONTEXT, CHOOSE_TEMPERATURES)
+# Gemma's two temperatures: .env name and the question mode 5 asks.
+TEMPERATURES = {
+    "STORY_TEMPERATURE": "Story temperature",
+    "PROMPT_WRITER_TEMPERATURE": "Image prompt temperature",
+}
+MAX_TEMPERATURE = 2.0
 
 
 def story_context(story: list[str], mode: int, idea: str = "",
                   descriptions: list[str] | None = None) -> list[str]:
     """What Gemma sees of the story so far in the given context mode.
 
-    Modes 1 and 2 give earlier sentences only. Mode 3 gives the idea, then each
-    sentence followed by the description of its image, labelled and in order.
+    Modes 1 and 2 give earlier sentences only. Modes 3 to 5 give the idea, then
+    each sentence followed by the description of its image, labelled and in order.
     The latest description is left out because it is sent to Gemma separately.
     """
     if mode == 1:
         return list(story)
     if mode == 2:
         return story[-RECENT_SENTENCES:]
-    if mode == FULL_CONTEXT_PLUS:
+    if mode in WITH_DESCRIPTIONS:
         descriptions = descriptions or []
         context = [f"Story idea: {idea}"]
         for number, sentence in enumerate(story, start=1):
@@ -48,6 +64,52 @@ def story_context(story: list[str], mode: int, idea: str = "",
                 context.append(f"Image description {number}: {descriptions[number - 1]}")
         return context
     return []
+
+
+def image_prompt_context(story: list[str], idea: str, image_prompts: list[str]) -> list[str]:
+    """What Gemma sees when writing an image prompt in modes 4 and 5.
+
+    The idea, then each earlier sentence followed by the image prompt written for it,
+    labelled and in order. The newest sentence, the one to illustrate, is left out
+    because it is sent to Gemma separately.
+    """
+    context = [f"Story idea: {idea}"]
+    for number, (sentence, image_prompt) in enumerate(zip(story[:-1], image_prompts), start=1):
+        context.append(f"Sentence {number}: {sentence}")
+        context.append(f"Image prompt {number}: {image_prompt}")
+    return context
+
+
+def parse_temperature(text: str) -> float | None:
+    """A temperature from 0 to MAX_TEMPERATURE, or None if text is not one."""
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if 0 <= value <= MAX_TEMPERATURE else None
+
+
+def choose_temperatures(given: dict[str, float | None], ask: bool) -> None:
+    """Set Gemma's temperatures for this run from the flags, or from the user in mode 5.
+
+    A value left out, or not a number from 0 to MAX_TEMPERATURE, keeps the .env value.
+    """
+    for name, question in TEMPERATURES.items():
+        default = llm.temperature(name)
+        value = given[name]
+        if value is None and ask:
+            answer = input(f"{question}? [{default}]:").strip()
+            if not answer:
+                continue
+            value = parse_temperature(answer)
+        elif value is not None:
+            value = parse_temperature(str(value))
+        else:
+            continue
+        if value is None:
+            print(f"{question} must be a number from 0 to {MAX_TEMPERATURE}, defaulting to {default}")
+            continue
+        llm.temperature_overrides[name] = value
 
 
 def is_on(name: str) -> bool:
@@ -63,7 +125,16 @@ def main() -> None:
     parser.add_argument("-n", type=int, default=None,help="number of sentences")
     parser.add_argument("-m", "--mode", type=int, choices=sorted(CONTEXT_MODES), default=None,
                         help="context mode: 0 none, 1 full sentence context, 2 last 3 sentences, "
-                             "3 full context plus (idea, sentences and image descriptions)")
+                             "3 full context plus (idea, sentences and image descriptions), "
+                             "4 Gemma image gen with full context (mode 3, and image prompts "
+                             "see the idea, earlier sentences and earlier image prompts), "
+                             "5 as mode 4, and asks for Gemma's two temperatures")
+    parser.add_argument("--story-temp", type=float, default=None,
+                        help=f"Gemma's temperature for story sentences, 0 to {MAX_TEMPERATURE} "
+                             "(any mode; skips mode 5's question)")
+    parser.add_argument("--prompt-temp", type=float, default=None,
+                        help=f"Gemma's temperature for image prompts, 0 to {MAX_TEMPERATURE} "
+                             "(any mode; skips mode 5's question)")
 
     args = parser.parse_args()
 
@@ -96,6 +167,15 @@ def main() -> None:
         print(f"Unknown context mode, defaulting to {mode}")
     print(f"Context mode {mode}: {CONTEXT_MODES[mode]}")
 
+    # Gemma's temperatures: from the flags, or asked for in mode 5; otherwise from .env.
+    choose_temperatures(
+        {"STORY_TEMPERATURE": args.story_temp, "PROMPT_WRITER_TEMPERATURE": args.prompt_temp},
+        ask=mode == CHOOSE_TEMPERATURES,
+    )
+    story_temperature = llm.temperature("STORY_TEMPERATURE")
+    prompt_temperature = llm.temperature("PROMPT_WRITER_TEMPERATURE")
+    print(f"Gemma temperatures: story {story_temperature}, image prompt {prompt_temperature}")
+
     image_gen = is_on("IMAGE_GEN")
     prompt_writer = is_on("PROMPT_WRITER")
 
@@ -122,6 +202,7 @@ def main() -> None:
         description = None
         story = []
         descriptions = []
+        image_prompts = []
         for step in range(1, n + 1):
             # 1. Sentence: from the user's prompt on step 1, from the last description after that.
             if step == 1:
@@ -132,12 +213,21 @@ def main() -> None:
                 sentence_input = description
                 context = story_context(story, mode, prompt, descriptions)
                 sentence = llm.next_sentence(description, context,
-                                             with_descriptions=mode == FULL_CONTEXT_PLUS)
+                                             with_descriptions=mode in WITH_DESCRIPTIONS)
             story.append(sentence)
             print(f"[{step}] SENTENCE\n{sentence}\n")
 
             # 2. Image prompt: Gemma rewrites the sentence, or the sentence is used as it is.
-            image_prompt = llm.image_prompt(sentence) if prompt_writer else sentence
+            # In modes 4 and 5 Gemma also sees the idea and every earlier sentence and image prompt.
+            image_context = []
+            if not prompt_writer:
+                image_prompt = sentence
+            elif mode in WITH_IMAGE_HISTORY:
+                image_context = image_prompt_context(story, prompt, image_prompts)
+                image_prompt = llm.image_prompt(sentence, image_context)
+            else:
+                image_prompt = llm.image_prompt(sentence)
+            image_prompts.append(image_prompt)
             print(f"[{step}] IMAGE PROMPT\n{image_prompt}\n")
 
             if image_gen:
@@ -167,10 +257,13 @@ def main() -> None:
                 "sentence_input": sentence_input,
                 "story_context": context,
                 "sentence": sentence,
+                "image_prompt_context": image_context,
                 "image_prompt": image_prompt,
                 "image_file": image_file,
                 "image_seed": image_seed,
                 "llm_seed": llm.SEED,
+                "story_temperature": story_temperature,
+                "prompt_writer_temperature": prompt_temperature,
                 "image_description": description,
                 "description_source": description_source,
             }

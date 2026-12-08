@@ -136,10 +136,14 @@ Leave out the idea, `-n` or `-m` and the program asks for them.
 | `1` | Full sentence context: every earlier sentence plus the latest image description |
 | `2` | The last 3 sentences plus the latest image description |
 | `3` | Full context plus: the story idea, then each sentence followed by its image description, in order, ending with the latest description |
+| `4` | Gemma image gen with full context: sentences as in mode `3`; for each image prompt, Gemma also sees the story idea, then each earlier sentence followed by its image prompt, in order, then the new sentence |
+| `5` | As mode `4`, and the program asks for Gemma's story temperature and image prompt temperature (0 to 2; Enter keeps the `.env` value) |
+
+`--story-temp` and `--prompt-temp` set the same two temperatures from the command line, in any mode, and skip mode `5`'s questions.
 
 To repeat a run exactly, set both seeds in `.env`: `LLM_SEED` for Gemma and Qwen2.5-VL, and `IMAGE_SEED` for FLUX. Leave either blank for a random one. Both are recorded in each step's log line.
 
-Pressing Enter at the question uses `CONTEXT_MODE` from `.env`. Each step's log line records the mode and the story Gemma was given, under `context_mode` and `story_context`.
+Pressing Enter at the question uses `CONTEXT_MODE` from `.env`. Each step's log line records the mode and the story Gemma was given, under `context_mode` and `story_context`. In modes `4` and `5`, `image_prompt_context` records what Gemma was given for the image prompt. `story_temperature` and `prompt_writer_temperature` record the temperatures Gemma used.
 
 With `IMAGE_GEN=on` in `.env`, both servers must be running. Each step's image is saved in the run folder as `step_01.png`, `step_02.png` and so on, and the seed used is recorded in the log.
 
