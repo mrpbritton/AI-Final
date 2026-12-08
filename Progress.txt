@@ -1,0 +1,17 @@
+Added three modes of context. 0, no context | 1, full context | 2, last three sentences
+Change the image prompt
+Made the seed static across all models
+
+Renamed mode 1 to full sentence context, since it only gives Gemma the earlier sentences.
+Added mode 3, full context plus: Gemma sees the story idea, then each sentence followed by its image description, in order.
+  Why: in modes 0 to 2 Gemma never sees the original idea after sentence 1, or any image description except the latest, so the story drifted away from the idea.
+Raised Gemma's context window from 4096 to 16384 tokens in start-servers.ps1.
+  Why: image descriptions run up to 300 tokens each (500 with image generation off), so an 8-sentence run in mode 3 could overflow 4096.
+Found that Gemma loses key details in image prompts (run 20261208-144704: a "modern kitchen" became a "rustic kitchen", and Elara became "a woman").
+  Why: Gemma wrote each image prompt from the current sentence alone, with temperature 1.0, so it invented a new look each step. The context modes only affected the story sentences.
+Added mode 4, Gemma image gen with full context: story sentences as in mode 3, and each image prompt also sees the story idea, then each earlier sentence followed by its image prompt, in order.
+  Why: gives Gemma the earlier character and setting descriptions so it can reuse them. A new image prompt instruction asks it to keep characters, clothing, setting and style the same and to name who pronouns refer to.
+Added mode 5: as mode 4, and the user enters Gemma's story temperature and image prompt temperature (0 to 2, Enter keeps the .env value). --story-temp and --prompt-temp set them in any mode.
+  Why: to test whether a lower temperature keeps image prompts closer to the story without editing .env between runs.
+Each log line now records the image prompt context and both temperatures, so runs can be compared.
+Still to try: lower PROMPT_WRITER_TEMPERATURE to about 0.3-0.5, and carry the previous image prompt forward in every mode, not just 4 and 5.
