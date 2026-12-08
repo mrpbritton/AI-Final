@@ -6,7 +6,7 @@ A loop that passes a story through three local models:
 2. **Gemma 4 E4B** rewrites that sentence as an image prompt.
 3. **FLUX.2 [klein]** generates an image from the prompt.
 4. **Qwen2.5-VL 7B** describes the image.
-5. **Gemma 4 E4B** writes the next sentence from that description (plus, depending on the context mode, earlier sentences), and the loop repeats.
+5. **Gemma 4 E4B** writes the next sentence from that description (plus, depending on the context mode, earlier sentences, image descriptions and the story idea), and the loop repeats.
 
 Each run is saved under `runs/` with a log and its images, and can be turned into a storyboard PDF.
 
@@ -133,12 +133,13 @@ Leave out the idea, `-n` or `-m` and the program asks for them.
 | Mode | Gemma sees |
 | --- | --- |
 | `0` | Only the latest image description, so the story drifts like a game of telephone |
-| `1` | Every earlier sentence plus the latest image description |
+| `1` | Full sentence context: every earlier sentence plus the latest image description |
 | `2` | The last 3 sentences plus the latest image description |
+| `3` | Full context plus: the story idea, then each sentence followed by its image description, in order, ending with the latest description |
 
 To repeat a run exactly, set both seeds in `.env`: `LLM_SEED` for Gemma and Qwen2.5-VL, and `IMAGE_SEED` for FLUX. Leave either blank for a random one. Both are recorded in each step's log line.
 
-Pressing Enter at the question uses `CONTEXT_MODE` from `.env`. Each step's log line records the mode and the sentences Gemma was given, under `context_mode` and `story_context`.
+Pressing Enter at the question uses `CONTEXT_MODE` from `.env`. Each step's log line records the mode and the story Gemma was given, under `context_mode` and `story_context`.
 
 With `IMAGE_GEN=on` in `.env`, both servers must be running. Each step's image is saved in the run folder as `step_01.png`, `step_02.png` and so on, and the seed used is recorded in the log.
 

@@ -99,7 +99,7 @@ function Wait-ServerReady([string]$Name, [int]$Port) {
 $waiting = @()
 
 $port = Start-ModelServer 'Gemma' $gemmaUrl @(
-    '-hf', "ggml-org/gemma-4-E4B-it-GGUF:$gemmaQuant", '--no-mmproj', '-ngl', '99', '-c', '4096', '--sleep-idle-seconds', '-1'
+    '-hf', "ggml-org/gemma-4-E4B-it-GGUF:$gemmaQuant", '--no-mmproj', '-ngl', '99', '-c', '16384', '--sleep-idle-seconds', '-1'
 )
 $waiting += , @('Gemma', $port)
 

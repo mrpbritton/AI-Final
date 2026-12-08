@@ -39,6 +39,17 @@ NEXT_SENTENCE_WITH_STORY = (
     "One sentence, under 35 words. Reply with the sentence only."
 )
 
+NEXT_SENTENCE_WITH_HISTORY = (
+    "You are writing a story one sentence at a time. "
+    "The user gives you the story idea, every sentence so far with a description of "
+    "the illustration made for it, and a description of the illustration of the latest moment. "
+    "Write the single sentence that comes next in the story. "
+    "Keep the same characters, names, appearances and plot threads, and stay true to the story idea. "
+    "Something new must happen: an action, a discovery or a change that follows "
+    "from both the story and the latest illustration. Do not describe the illustration again. "
+    "One sentence, under 35 words. Reply with the sentence only."
+)
+
 # Previous version: free-form prose prompt.
 # IMAGE_PROMPT = (
 #     "Convert the incoming prompt into a visual representation. "
@@ -106,11 +117,14 @@ def first_sentence(prompt: str) -> str:
     return _ask(FIRST_SENTENCE, prompt, _temperature("STORY_TEMPERATURE"), 120)
 
 
-def next_sentence(description: str, story: list[str] | None = None) -> str:
+def next_sentence(description: str, story: list[str] | None = None,
+                  with_descriptions: bool = False) -> str:
     """Next sentence, written from an image description.
 
     With story (the earlier sentences, oldest first), Gemma also sees them and
     continues the same story. Without it, the description is all Gemma knows.
+    With with_descriptions, story is the labelled idea, sentences and image
+    descriptions from full context plus mode.
     """
     if not story:
         return _ask(NEXT_SENTENCE, description, _temperature("STORY_TEMPERATURE"), 120)
@@ -118,7 +132,8 @@ def next_sentence(description: str, story: list[str] | None = None) -> str:
         "Story so far:\n" + "\n".join(story)
         + "\n\nIllustration of the latest moment:\n" + description
     )
-    return _ask(NEXT_SENTENCE_WITH_STORY, user, _temperature("STORY_TEMPERATURE"), 120)
+    system = NEXT_SENTENCE_WITH_HISTORY if with_descriptions else NEXT_SENTENCE_WITH_STORY
+    return _ask(system, user, _temperature("STORY_TEMPERATURE"), 120)
 
 
 def image_prompt(sentence: str) -> str:

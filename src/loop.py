@@ -19,18 +19,34 @@ import llm #custom script to handle the LLM
 # Context modes: how much of the story Gemma sees when writing the next sentence.
 CONTEXT_MODES = {
     0: "no context (only the latest image description)",
-    1: "full context (every earlier sentence)",
+    1: "full sentence context (every earlier sentence)",
     2: "last 3 sentences",
+    3: "full context plus (story idea, every sentence and every image description)",
 }
 RECENT_SENTENCES = 3
+FULL_CONTEXT_PLUS = 3
 
 
-def story_context(story: list[str], mode: int) -> list[str]:
-    """The earlier sentences Gemma sees in the given context mode."""
+def story_context(story: list[str], mode: int, idea: str = "",
+                  descriptions: list[str] | None = None) -> list[str]:
+    """What Gemma sees of the story so far in the given context mode.
+
+    Modes 1 and 2 give earlier sentences only. Mode 3 gives the idea, then each
+    sentence followed by the description of its image, labelled and in order.
+    The latest description is left out because it is sent to Gemma separately.
+    """
     if mode == 1:
         return list(story)
     if mode == 2:
         return story[-RECENT_SENTENCES:]
+    if mode == FULL_CONTEXT_PLUS:
+        descriptions = descriptions or []
+        context = [f"Story idea: {idea}"]
+        for number, sentence in enumerate(story, start=1):
+            context.append(f"Sentence {number}: {sentence}")
+            if number < len(descriptions):
+                context.append(f"Image description {number}: {descriptions[number - 1]}")
+        return context
     return []
 
 
@@ -46,7 +62,8 @@ def main() -> None:
     parser.add_argument("prompt",nargs="?", help="the idea the story starts from")
     parser.add_argument("-n", type=int, default=None,help="number of sentences")
     parser.add_argument("-m", "--mode", type=int, choices=sorted(CONTEXT_MODES), default=None,
-                        help="context mode: 0 none, 1 full story, 2 last 3 sentences")
+                        help="context mode: 0 none, 1 full sentence context, 2 last 3 sentences, "
+                             "3 full context plus (idea, sentences and image descriptions)")
 
     args = parser.parse_args()
 
@@ -104,6 +121,7 @@ def main() -> None:
     try:
         description = None
         story = []
+        descriptions = []
         for step in range(1, n + 1):
             # 1. Sentence: from the user's prompt on step 1, from the last description after that.
             if step == 1:
@@ -112,8 +130,9 @@ def main() -> None:
                 sentence = llm.first_sentence(prompt)
             else:
                 sentence_input = description
-                context = story_context(story, mode)
-                sentence = llm.next_sentence(description, context)
+                context = story_context(story, mode, prompt, descriptions)
+                sentence = llm.next_sentence(description, context,
+                                             with_descriptions=mode == FULL_CONTEXT_PLUS)
             story.append(sentence)
             print(f"[{step}] SENTENCE\n{sentence}\n")
 
@@ -139,6 +158,7 @@ def main() -> None:
                 image_file = None
                 description = image_prompt
                 description_source = "image_prompt"
+            descriptions.append(description)
 
             record = {
                 "step": step,
