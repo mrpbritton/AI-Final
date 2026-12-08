@@ -15,3 +15,17 @@ Added mode 5: as mode 4, and the user enters Gemma's story temperature and image
   Why: to test whether a lower temperature keeps image prompts closer to the story without editing .env between runs.
 Each log line now records the image prompt context and both temperatures, so runs can be compared.
 Still to try: lower PROMPT_WRITER_TEMPERATURE to about 0.3-0.5, and carry the previous image prompt forward in every mode, not just 4 and 5.
+
+Tested every mode (8 December 2026): prompt "It was a dark night when Janet was walking along one of the abandoned streets in the city.", 10 sentences.
+  Tests: modes 0 to 4, and mode 5 with story/image prompt temperatures 1/1, 1/0.4, 0.4/0.4 and 0.4/1.
+  Each set of 9 tests ran with seeds 42, 123 and 2026 (27 runs). Results and report_all_seeds.pdf are in test-results/ (not committed).
+  Why three seeds: one run per setting is a single sample, and two seed 42 findings did not hold on the other seeds.
+Result: giving the image prompt step the story history (modes 4 and 5) is what keeps the images consistent, on all three seeds.
+  Modes 4 and 5 kept one woman in one street, with 1 to 4 versions of her description over 10 prompts. Modes 1 and 2 gave 10 different descriptions on every seed.
+Result: once the history is there, the image prompt temperature matters little. Gemma copies its first character description forward at 1.0 and at 0.4; how detailed it is depends on the seed.
+Result: story temperature 1.0 gives better stories. At 0.4 Janet mostly freezes and listens; at 1.0 events happen.
+Result: mode 0 loses Janet after sentence 1 or 2 and drifts into unrelated scenes (fish, a dewdrop, fists).
+Result: modes 2 and 3 let Qwen's mistakes into the story. A locket became a watch twice, and Janet became "he" after Qwen described a man.
+Result: mode 4 and mode 5 at 1.0/1.0 were identical on every seed, so the fixed seeds make runs repeatable.
+Decision: use mode 5 with story temperature 1.0 and image prompt temperature 0.4 (0.4 never did worse than 1.0).
+Note: Gemma ran with a 4096-token window because its server was not restarted. Every 10-sentence request fitted; longer runs in modes 4 and 5 need the 16384 window.
